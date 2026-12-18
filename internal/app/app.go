@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	"listener/internal/storage/postgres"
+
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 )
@@ -24,6 +26,7 @@ type App struct {
 	donateListener       *donate.DonateListener
 	subscriptionListener *subscription.SubscriptionListener
 	writer               *writer.ProducerKafka
+	storage              *postgres.Storage
 	log                  *slog.Logger
 }
 
@@ -36,10 +39,12 @@ func New(log *slog.Logger, cfg *config.Config) (*App, error) {
 		return nil, fmt.Errorf("failed to connect to ethereum node: %w", err)
 	}
 
+	storage := postgres.New(log, cfg.Database)
+
 	producer := writer.New(cfg.Clients.Kafka.Brokers, cfg.Clients.Kafka.Topic)
 
 	donateListener := donate.New(
-		client, cfg.ListContracts.DonateContract, log, cfg.PathContracts.DonatePath, producer,
+		client, cfg.ListContracts.DonateContract, log, cfg.PathContracts.DonatePath, storage,
 	)
 	subscriptionListener := subscription.New(
 		client,
@@ -56,6 +61,7 @@ func New(log *slog.Logger, cfg *config.Config) (*App, error) {
 		donateListener:       donateListener,
 		subscriptionListener: subscriptionListener,
 		writer:               producer,
+		storage:              storage,
 		log:                  log,
 	}, nil
 }
@@ -95,6 +101,7 @@ func (a *App) runListener(ctx context.Context, name string, listener Listener) {
 func (a *App) Stop() {
 	a.client.Close()
 	a.writer.Close()
+	a.storage.Close()
 
 	a.log.Info("application stopped")
 }

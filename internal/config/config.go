@@ -15,7 +15,8 @@ type Config struct {
 	ClientTimeout time.Duration `yaml:"client_timeout" env-default:"5s"`
 	PathContracts PathContracts `yaml:"path_contracts"`
 	Clients       ClientsConfig `yaml:"clients"`
-	ListContracts ListContracts
+	Database      `yaml:"database"`
+	ListContracts
 }
 
 type ListContracts struct {
@@ -32,6 +33,15 @@ type PathContracts struct {
 	GiftPath         string `yaml:"gift_abi_path" env-required:"true"`
 	PlanPath         string `yaml:"plan_abi_path" env-required:"true"`
 	DonatePath       string `yaml:"donate_abi_path" env-required:"true"`
+}
+
+type Database struct {
+	Host     string `yaml:"host" env-required:"true" env:"POSTGRES_HOST"`
+	Port     int    `yaml:"port" env-required:"true" env:"POSTGRES_PORT"`
+	User     string `yaml:"user" env-required:"true" env:"POSTGRES_USER"`
+	Password string `yaml:"password" env-required:"true" env:"POSTGRES_PASSWORD"`
+	Name     string `yaml:"name" env-required:"true" env:"POSTGRES_DB"`
+	SSLMode  string `yaml:"sslmode" env-default:"disable" env:"POSTGRES_SSLMODE"`
 }
 
 type ClientKafka struct {

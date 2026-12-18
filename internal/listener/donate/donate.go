@@ -2,34 +2,30 @@ package donate
 
 import (
 	"context"
+	"listener/internal/domain/models"
 	"listener/internal/lib/contracts"
 	"listener/internal/listener"
 	"log/slog"
 	"math/big"
+	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
-type Writer interface {
-	Publish(ctx context.Context, data []byte) error
+type DonateRepository interface {
+	CreateEvent(ctx context.Context, event *models.OutboxEvent) error
 }
 
 type DonateListener struct {
 	*listener.BaseListener
-	writer      Writer
+	repo        DonateRepository
 	handlers    map[string]func(types.Log, context.Context)
 	ContractABI abi.ABI
-}
-
-type DonateEvent struct {
-	TxHash           string          `json:"tx_hash"`
-	MerchantAddress  string          `json:"merchant_address"`
-	RecipientAddress string          `json:"recipient_address"`
-	Amount           decimal.Decimal `json:"amount"`
 }
 
 // ABI
@@ -43,7 +39,7 @@ type DonationProcessed struct {
 }
 
 func New(
-	client *ethclient.Client, address string, log *slog.Logger, path string, writer Writer,
+	client *ethclient.Client, address string, log *slog.Logger, path string, repo DonateRepository,
 ) *DonateListener {
 	baseListener := listener.New(client, address, log)
 
@@ -54,7 +50,7 @@ func New(
 
 	d := &DonateListener{
 		BaseListener: baseListener,
-		writer:       writer,
+		repo:         repo,
 		ContractABI:  donateABI,
 		handlers:     make(map[string]func(types.Log, context.Context)),
 	}
@@ -89,24 +85,32 @@ func (d *DonateListener) HandleDonationProcessed(vLog types.Log, ctx context.Con
 	donor := common.HexToAddress(vLog.Topics[2].Hex()).Hex()
 	recipient := common.HexToAddress(vLog.Topics[3].Hex()).Hex()
 
-	message := DonateEvent{
+	donate := models.Donate{
 		TxHash:           txHash,
 		MerchantAddress:  donor,
 		RecipientAddress: recipient,
 		Amount:           ether,
 	}
 
-	data, err := d.MakePayload(title, message)
+	payload, err := d.MakePayload(title, donate)
 	if err != nil {
 		log.Error("failed marshal subscription charged event", slog.Any("err", err))
 		return
 	}
 
-	if err := d.writer.Publish(ctx, data); err != nil {
-		log.Error("failed write kafka message", slog.Any("error", err))
+	event := models.OutboxEvent{
+		ID:        uuid.New(),
+		EventType: "donate.created",
+		Aggregate: "donate",
+		Payload:   payload,
+		CreatedAt: time.Now(),
 	}
 
-	log.Info("donate event published", slog.String("tx_hash", message.TxHash))
+	if err := d.repo.CreateEvent(ctx, &event); err != nil {
+		log.Error("failed push to repo donations", slog.Any("error", err))
+	}
+
+	log.Info("donate event published", slog.String("tx_hash", donate.TxHash))
 }
 
 func (d *DonateListener) Handle(vLog types.Log, ctx context.Context) {
