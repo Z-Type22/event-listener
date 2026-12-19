@@ -8,6 +8,13 @@ path_contracts:
   gift_abi_path: "./tools/gift_abi.json"
   plan_abi_path: "./tools/plan_abi.json"
 
+outbox:
+  batch_size: 100
+  maxRetries: 5
+  poll_interval: 1s
+  baseDelay: 100ms
+  maxDelay: 5s
+
 clients:
   kafka:
     brokers:

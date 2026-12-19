@@ -3,11 +3,14 @@ package app
 import (
 	"context"
 	"fmt"
+	"listener/internal/app/outbox/runner"
 	"listener/internal/clients/writer"
 	"listener/internal/config"
+	"listener/internal/lib/logger/sl"
 	"listener/internal/listener/donate"
 	"listener/internal/listener/subscription"
 	"log/slog"
+	"sync"
 	"time"
 
 	"listener/internal/storage/postgres"
@@ -27,7 +30,9 @@ type App struct {
 	subscriptionListener *subscription.SubscriptionListener
 	writer               *writer.ProducerKafka
 	storage              *postgres.Storage
+	outboxRunner         *runner.OutboxRunner
 	log                  *slog.Logger
+	wg                   *sync.WaitGroup
 }
 
 func New(log *slog.Logger, cfg *config.Config) (*App, error) {
@@ -42,6 +47,17 @@ func New(log *slog.Logger, cfg *config.Config) (*App, error) {
 	storage := postgres.New(log, cfg.Database)
 
 	producer := writer.New(cfg.Clients.Kafka.Brokers, cfg.Clients.Kafka.Topic)
+
+	outboxRunner := runner.New(
+		log,
+		storage,
+		producer,
+		cfg.Outbox.BatchSize,
+		cfg.Outbox.MaxRetries,
+		cfg.Outbox.PollInterval,
+		cfg.Outbox.BaseDelay,
+		cfg.Outbox.MaxDelay,
+	)
 
 	donateListener := donate.New(
 		client, cfg.ListContracts.DonateContract, log, cfg.PathContracts.DonatePath, storage,
@@ -62,6 +78,7 @@ func New(log *slog.Logger, cfg *config.Config) (*App, error) {
 		subscriptionListener: subscriptionListener,
 		writer:               producer,
 		storage:              storage,
+		outboxRunner:         outboxRunner,
 		log:                  log,
 	}, nil
 }
@@ -71,12 +88,27 @@ func (a *App) Listen(ctx context.Context) {
 
 	log := a.log.With(slog.String("op", op))
 
-	go a.runListener(ctx, "donate", a.donateListener)
-	go a.runListener(ctx, "subscription", a.subscriptionListener)
+	a.wg.Add(3)
+
+	go func() {
+		defer a.wg.Done()
+		a.runListener(ctx, "donate", a.donateListener)
+	}()
+	go func() {
+		defer a.wg.Done()
+		a.runListener(ctx, "subscription", a.subscriptionListener)
+	}()
+	go func() {
+		defer a.wg.Done()
+		if err := a.outboxRunner.Run(ctx); err != nil {
+			log.Error("outbox runner failed", sl.Err(err))
+		}
+	}()
 
 	log.Info("all listeners started")
 
 	<-ctx.Done()
+	a.wg.Wait()
 
 	log.Info("listeners stopped")
 }

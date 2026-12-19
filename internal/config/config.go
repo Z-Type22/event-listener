@@ -15,6 +15,7 @@ type Config struct {
 	ClientTimeout time.Duration `yaml:"client_timeout" env-default:"5s"`
 	PathContracts PathContracts `yaml:"path_contracts"`
 	Clients       ClientsConfig `yaml:"clients"`
+	Outbox        OutboxConfig  `yaml:"outbox"`
 	Database      `yaml:"database"`
 	ListContracts
 }
@@ -42,6 +43,14 @@ type Database struct {
 	Password string `yaml:"password" env-required:"true" env:"POSTGRES_PASSWORD"`
 	Name     string `yaml:"name" env-required:"true" env:"POSTGRES_DB"`
 	SSLMode  string `yaml:"sslmode" env-default:"disable" env:"POSTGRES_SSLMODE"`
+}
+
+type OutboxConfig struct {
+	BatchSize    int           `yaml:"batch_size" env-default:"100"`
+	MaxRetries   int           `yaml:"max_retries" env-default:"5"`
+	PollInterval time.Duration `yaml:"poll_interval" env-default:"1s"`
+	BaseDelay    time.Duration `yaml:"base_delay" env-default:"100ms"`
+	MaxDelay     time.Duration `yaml:"max_delay" env-default:"5s"`
 }
 
 type ClientKafka struct {
