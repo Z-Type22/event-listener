@@ -4,6 +4,7 @@ import (
 	"context"
 	"listener/internal/domain/models"
 	"listener/internal/lib/contracts"
+	"listener/internal/lib/outbox/repo"
 	"listener/internal/listener"
 	"log/slog"
 	"math/big"
@@ -17,13 +18,9 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-type DonateRepository interface {
-	CreateEvent(ctx context.Context, event *models.OutboxEvent) error
-}
-
 type DonateListener struct {
 	*listener.BaseListener
-	repo        DonateRepository
+	repo        repo.OutboxRepository
 	handlers    map[string]func(types.Log, context.Context)
 	ContractABI abi.ABI
 }
@@ -39,7 +36,7 @@ type DonationProcessed struct {
 }
 
 func New(
-	client *ethclient.Client, address string, log *slog.Logger, path string, repo DonateRepository,
+	client *ethclient.Client, address string, log *slog.Logger, path string, repo repo.OutboxRepository,
 ) *DonateListener {
 	baseListener := listener.New(client, address, log)
 
@@ -108,6 +105,7 @@ func (d *DonateListener) HandleDonationProcessed(vLog types.Log, ctx context.Con
 
 	if err := d.repo.CreateEvent(ctx, &event); err != nil {
 		log.Error("failed push to repo donations", slog.Any("error", err))
+		return
 	}
 
 	log.Info("donate event published", slog.String("tx_hash", donate.TxHash))

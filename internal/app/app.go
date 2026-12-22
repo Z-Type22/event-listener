@@ -2,21 +2,12 @@ package app
 
 import (
 	"context"
-	"fmt"
-	"listener/internal/app/outbox/runner"
-	"listener/internal/clients/writer"
-	"listener/internal/config"
 	"listener/internal/lib/logger/sl"
-	"listener/internal/listener/donate"
-	"listener/internal/listener/subscription"
 	"log/slog"
 	"sync"
 	"time"
 
-	"listener/internal/storage/postgres"
-
 	"github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/ethclient"
 )
 
 type Listener interface {
@@ -24,66 +15,46 @@ type Listener interface {
 	Handle(types.Log, context.Context)
 }
 
+type OutboxRunner interface {
+	Run(ctx context.Context) error
+}
+
+type Closer interface {
+	Close()
+}
+
 type App struct {
-	client               *ethclient.Client
-	donateListener       *donate.DonateListener
-	subscriptionListener *subscription.SubscriptionListener
-	writer               *writer.ProducerKafka
-	storage              *postgres.Storage
-	outboxRunner         *runner.OutboxRunner
 	log                  *slog.Logger
+	outboxRunner         OutboxRunner
+	donateListener       Listener
+	subscriptionListener Listener
+	client               Closer
+	producer             Closer
+	storage              Closer
 	wg                   *sync.WaitGroup
 }
 
-func New(log *slog.Logger, cfg *config.Config) (*App, error) {
-	connectCtx, cancel := context.WithTimeout(context.Background(), cfg.ClientTimeout)
-	defer cancel()
-
-	client, err := ethclient.DialContext(connectCtx, cfg.RPCUrl)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to ethereum node: %w", err)
-	}
-
-	storage := postgres.New(log, cfg.Database)
-
-	producer := writer.New(cfg.Clients.Kafka.Brokers, cfg.Clients.Kafka.Topic)
-
-	outboxRunner := runner.New(
-		log,
-		storage,
-		producer,
-		cfg.Outbox.BatchSize,
-		cfg.Outbox.MaxRetries,
-		cfg.Outbox.PollInterval,
-		cfg.Outbox.BaseDelay,
-		cfg.Outbox.MaxDelay,
-	)
-
-	donateListener := donate.New(
-		client, cfg.ListContracts.DonateContract, log, cfg.PathContracts.DonatePath, storage,
-	)
-	subscriptionListener := subscription.New(
-		client,
-		cfg.ListContracts.SubscriptionContract,
-		cfg.ListContracts.PlanContract,
-		log,
-		cfg.PathContracts.SubscriptionPath,
-		cfg.PathContracts.PlanPath,
-		producer,
-	)
-
+func New(
+	log *slog.Logger,
+	outboxRunner OutboxRunner,
+	donateListener Listener,
+	subscriptionListener Listener,
+	client Closer,
+	producer Closer,
+	storage Closer,
+) *App {
 	return &App{
-		client:               client,
+		log:                  log,
+		outboxRunner:         outboxRunner,
 		donateListener:       donateListener,
 		subscriptionListener: subscriptionListener,
-		writer:               producer,
+		client:               client,
+		producer:             producer,
 		storage:              storage,
-		outboxRunner:         outboxRunner,
-		log:                  log,
-	}, nil
+	}
 }
 
-func (a *App) Listen(ctx context.Context) {
+func (a *App) Run(ctx context.Context) {
 	const op = "app.Listen"
 
 	log := a.log.With(slog.String("op", op))
@@ -132,7 +103,7 @@ func (a *App) runListener(ctx context.Context, name string, listener Listener) {
 
 func (a *App) Stop() {
 	a.client.Close()
-	a.writer.Close()
+	a.producer.Close()
 	a.storage.Close()
 
 	a.log.Info("application stopped")

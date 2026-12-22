@@ -6,7 +6,9 @@ import (
 	"math/big"
 	"time"
 
+	"listener/internal/domain/models"
 	"listener/internal/lib/contracts"
+	"listener/internal/lib/outbox/repo"
 	"listener/internal/listener"
 	"listener/internal/listener/plan"
 
@@ -14,16 +16,13 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
-type Writer interface {
-	Publish(ctx context.Context, data []byte) error
-}
-
 type SubscriptionListener struct {
 	*listener.BaseListener
-	writer      Writer
+	repo        repo.OutboxRepository
 	plan        *plan.PlanManager
 	handlers    map[string]func(types.Log, context.Context)
 	contractABI abi.ABI
@@ -102,7 +101,7 @@ func New(
 	log *slog.Logger,
 	pathSub string,
 	pathPlan string,
-	writer Writer,
+	repo repo.OutboxRepository,
 ) *SubscriptionListener {
 	baseListener := listener.New(client, addressSub, log)
 
@@ -124,7 +123,7 @@ func New(
 
 	s := &SubscriptionListener{
 		BaseListener: baseListener,
-		writer:       writer,
+		repo:         repo,
 		plan:         plan,
 		handlers:     make(map[string]func(types.Log, context.Context)),
 		contractABI:  subscriptionABI,
@@ -199,14 +198,23 @@ func (s *SubscriptionListener) HandleSubscriptionActivated(vLog types.Log, ctx c
 		NextChargeAt: time.Unix(subscriptionActivated.NextChargeAt.Int64(), 0),
 	}
 
-	data, err := s.MakePayload(title, message)
+	payload, err := s.MakePayload(title, message)
 	if err != nil {
 		log.Error("failed marshal subscription activated event", slog.Any("err", err))
 		return
 	}
 
-	if err := s.writer.Publish(ctx, data); err != nil {
-		log.Error("failed write kafka message", slog.Any("error", err))
+	event := models.OutboxEvent{
+		ID:        uuid.New(),
+		EventType: "donate.created",
+		Aggregate: "donate",
+		Payload:   payload,
+		CreatedAt: time.Now(),
+	}
+
+	if err := s.repo.CreateEvent(ctx, &event); err != nil {
+		log.Error("failed push to repo subscriptions", slog.Any("error", err))
+		return
 	}
 
 	log.Info("subscription activated event published", slog.String("tx_hash", message.TxHash))
@@ -249,14 +257,23 @@ func (s *SubscriptionListener) HandleSubscriptionCharged(vLog types.Log, ctx con
 		NextChargeAt: time.Unix(subscriptionCharged.NextChargeAt.Int64(), 0),
 	}
 
-	data, err := s.MakePayload(title, message)
+	payload, err := s.MakePayload(title, message)
 	if err != nil {
 		log.Error("failed marshal subscription charged event", slog.Any("err", err))
 		return
 	}
 
-	if err := s.writer.Publish(ctx, data); err != nil {
-		log.Error("failed write kafka message", slog.Any("error", err))
+	event := models.OutboxEvent{
+		ID:        uuid.New(),
+		EventType: "donate.created",
+		Aggregate: "donate",
+		Payload:   payload,
+		CreatedAt: time.Now(),
+	}
+
+	if err := s.repo.CreateEvent(ctx, &event); err != nil {
+		log.Error("failed push event to repo subscriptions", slog.Any("error", err))
+		return
 	}
 
 	log.Info("subscription charged event published", slog.String("tx_hash", message.TxHash))
@@ -343,14 +360,22 @@ func (s *SubscriptionListener) HandleSubscriptionRetryScheduled(vLog types.Log, 
 		RetryAt: time.Unix(subscriptionRetryScheduled.RetryAt.Int64(), 0),
 	}
 
-	data, err := s.MakePayload(title, message)
+	payload, err := s.MakePayload(title, message)
 	if err != nil {
 		log.Error("failed marshal subscription failed final event", slog.Any("err", err))
 		return
 	}
 
-	if err := s.writer.Publish(ctx, data); err != nil {
-		log.Error("failed write kafka message", slog.Any("error", err))
+	event := models.OutboxEvent{
+		ID:        uuid.New(),
+		EventType: "donate.created",
+		Aggregate: "donate",
+		Payload:   payload,
+		CreatedAt: time.Now(),
+	}
+
+	if err := s.repo.CreateEvent(ctx, &event); err != nil {
+		log.Error("failed push event to repo subscriptions", slog.Any("error", err))
 		return
 	}
 
@@ -389,14 +414,22 @@ func (s *SubscriptionListener) handleSubscriptionDeactivated(
 		Reason: eventName,
 	}
 
-	data, err := s.MakePayload(eventName, message)
+	payload, err := s.MakePayload(eventName, message)
 	if err != nil {
 		log.Error("failed marshal subscription deactivated event", slog.Any("err", err))
 		return
 	}
 
-	if err := s.writer.Publish(ctx, data); err != nil {
-		log.Error("failed write kafka message", slog.Any("error", err))
+	event := models.OutboxEvent{
+		ID:        uuid.New(),
+		EventType: "donate.created",
+		Aggregate: "donate",
+		Payload:   payload,
+		CreatedAt: time.Now(),
+	}
+
+	if err := s.repo.CreateEvent(ctx, &event); err != nil {
+		log.Error("failed push event to repo subscriptions", slog.Any("error", err))
 		return
 	}
 
