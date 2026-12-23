@@ -2,9 +2,9 @@ package donate
 
 import (
 	"context"
+	"listener/internal/domain"
 	"listener/internal/domain/models"
 	"listener/internal/lib/contracts"
-	"listener/internal/lib/outbox/repo"
 	"listener/internal/listener"
 	"log/slog"
 	"math/big"
@@ -20,7 +20,7 @@ import (
 
 type DonateListener struct {
 	*listener.BaseListener
-	repo        repo.OutboxRepository
+	repo        domain.OutboxRepository
 	handlers    map[string]func(types.Log, context.Context)
 	ContractABI abi.ABI
 }
@@ -36,7 +36,7 @@ type DonationProcessed struct {
 }
 
 func New(
-	client *ethclient.Client, address string, log *slog.Logger, path string, repo repo.OutboxRepository,
+	client *ethclient.Client, address string, log *slog.Logger, path string, repo domain.OutboxRepository,
 ) *DonateListener {
 	baseListener := listener.New(client, address, log)
 

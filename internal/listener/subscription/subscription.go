@@ -6,9 +6,9 @@ import (
 	"math/big"
 	"time"
 
+	"listener/internal/domain"
 	"listener/internal/domain/models"
 	"listener/internal/lib/contracts"
-	"listener/internal/lib/outbox/repo"
 	"listener/internal/listener"
 	"listener/internal/listener/plan"
 
@@ -22,7 +22,7 @@ import (
 
 type SubscriptionListener struct {
 	*listener.BaseListener
-	repo        repo.OutboxRepository
+	repo        domain.OutboxRepository
 	plan        *plan.PlanManager
 	handlers    map[string]func(types.Log, context.Context)
 	contractABI abi.ABI
@@ -101,7 +101,7 @@ func New(
 	log *slog.Logger,
 	pathSub string,
 	pathPlan string,
-	repo repo.OutboxRepository,
+	repo domain.OutboxRepository,
 ) *SubscriptionListener {
 	baseListener := listener.New(client, addressSub, log)
 
